@@ -12,6 +12,7 @@ Version History
 | v2026-12-08B | 2026-12-08 | WF | Play-test fixes: gate can be kicked from anywhere in the cell; mouse-lock errors handled quietly; add ?level=2 link option to start in the city. |
 | v2026-12-08C | 2026-12-08 | WF | Realism pass: realistic lighting (tone mapping), textured concrete / cinder-block / asphalt / grass / brick / sidewalks, sky with clouds and sun, city skyline, building windows, parked cars, street lamps, hydrants, trash cans, crosswalks; prison pipes, cell fronts, fluorescent lights, puddles, hazard stripes, daylight exit; human-shaped guards and police (faces, caps, belts, varied skin tones) with flinch on hits; rounded German Shepherd; ground shadows; footsteps and background sounds. |
 | v2026-12-08D | 2026-12-08 | WF | Computer head turning: arrow keys turn left/right and look up/down; click-and-drag mouse to look (works without mouse lock); arrow keys no longer walk. |
+| v2026-12-09A | 2026-12-09 | WF | Level 3 "Clear Your Name": glowing Police Station door in the city (after taming the dog); Judge Hoot the owl; Hero Meter; rescue 3 trapped people by punching rubble, return 3 lost kittens, put out 2 fires with the new water cannon, give medicine to hurt people; hurting innocents lowers the meter and makes the dog sad; name cleared = police join your side; finale vs escaped bad guys and Big Boss; win screen. Add ?level=3 test link. |
 -->
 <style>
   html,body{margin:0;height:100%;overflow:hidden;background:#000;font-family:Arial,Helvetica,sans-serif}
@@ -166,12 +167,18 @@ const sfx={
   siren(v=0.05){ tone(600,0.6,'sawtooth',v,300); tone(900,0.6,'sawtooth',v,-300,0.6); },
   horn(){ tone(350,0.25,'square',0.035); tone(440,0.25,'square',0.03); tone(350,0.3,'square',0.035,0,0.35); tone(440,0.3,'square',0.03,0,0.35); },
   magic(){ for(let i=0;i<6;i++) tone(500+i*150,0.15,'triangle',0.1,0,i*0.08); },
-  bark(){ tone(420,0.08,'square',0.12,-200); tone(380,0.1,'square',0.12,-200,0.15); }
+  bark(){ tone(420,0.08,'square',0.12,-200); tone(380,0.1,'square',0.12,-200,0.15); },
+  hoot(){ tone(390,0.28,'sine',0.22,-40); tone(330,0.45,'sine',0.22,-40,0.32); },
+  whimper(){ tone(950,0.4,'sine',0.08,-550); tone(800,0.45,'sine',0.07,-450,0.45); },
+  meow(){ tone(650,0.3,'triangle',0.08,350); },
+  splash(){ noise(0.25,0.25,2600); },
+  rubble(){ noise(0.35,0.45,260); },
+  cheer(){ for(let i=0;i<4;i++) tone(660+i*110,0.12,'triangle',0.1,0,i*0.1); }
 };
 
 // ================= game state =================
 const S={level:1,health:100,maxHealth:100,coins:0,points:0,hasGun:false,ammo:0,gunCool:0,punchLvl:0,speedLvl:0,
-  slowUnlocked:false,slowOn:false,slowMeter:100,treats:0,hasDog:false,gateBroken:false,dead:false,deadT:0,sinceHurt:10,prevHeadZ:0,stepAcc:0};
+  slowUnlocked:false,slowOn:false,slowMeter:100,treats:0,hasDog:false,gateBroken:false,dead:false,deadT:0,sinceHurt:10,prevHeadZ:0,stepAcc:0,hero:0};
 let started=false, eyeH=1.6, yaw=0, pitch=0, standH=1.6, snapLatch=false, flashT=0;
 const headPos=new THREE.Vector3();
 const isXR=()=>renderer.xr.isPresenting;
@@ -211,24 +218,31 @@ function updateBanner(dt){
 function bar(c,x,y,w,h,f,color,label){ c.fillStyle='#333'; rr(c,x,y,w,h,8); c.fill(); c.fillStyle=color; rr(c,x,y,Math.max(0,w*clamp(f,0,1)),h,8); c.fill(); c.fillStyle='#fff'; c.font='bold '+Math.round(h*0.75)+'px Arial'; c.textAlign='center'; c.textBaseline='middle'; c.fillText(label,x+w/2,y+h/2+1); c.textAlign='left'; c.textBaseline='alphabetic'; }
 function objective(){
   if(S.level===1) return S.gateBroken?'Dodge barrels, duck lasers, reach the EXIT!':'Punch (kick!) the gate to break out!';
+  if(S.level===3){
+    if(L3.phase==='help') return 'Rescue '+L3.rescued+'/3 · Kittens '+L3.kittensHome+'/3 · Fires '+L3.firesOut+'/2 · Medicine '+L3.cared+'/2';
+    if(L3.phase==='clear') return 'Your name is cleared! Get ready...';
+    if(L3.phase==='boss') return 'Stop BIG BOSS and the escaped bad guys!';
+    return 'YOU ARE A TRUE HERO! Level 4 coming soon';
+  }
   if(!S.hasGun) return 'Get 25 coins and buy a BLASTER at the SHOP';
   if(!S.hasDog) return 'Find 3 dog treats for the hungry dog';
-  return 'Beat the bad guys and collect coins!';
+  return 'Go to the glowing POLICE STATION door (by the bags)';
 }
 let hudSig='';
 function drawHUD(){
-  const sig=[S.level,Math.ceil(S.health),S.maxHealth,S.coins,S.points,S.hasGun,S.ammo,S.slowUnlocked,Math.round(S.slowMeter/4),S.slowOn,S.treats,S.hasDog,dog?Math.ceil(dog.hp/10):0,dog&&dog.down,objective()].join('|');
+  const sig=[S.level,Math.ceil(S.health),S.maxHealth,S.coins,S.points,S.hasGun,S.ammo,S.slowUnlocked,Math.round(S.slowMeter/4),S.slowOn,S.treats,S.hasDog,dog?Math.ceil(dog.hp/10):0,dog&&dog.down,objective(),S.hero].join('|');
   if(sig===hudSig) return; hudSig=sig;
   const c=hudX; c.clearRect(0,0,512,300);
   c.fillStyle='rgba(0,0,0,0.55)'; rr(c,4,4,504,292,22); c.fill();
   c.textAlign='left'; c.textBaseline='alphabetic';
-  c.fillStyle='#ff7a5c'; c.font='bold 28px Arial'; c.fillText(S.level===1?'LEVEL 1: PRISON ESCAPE':'LEVEL 2: THE CITY',20,38);
+  c.fillStyle='#ff7a5c'; c.font='bold 28px Arial'; c.fillText(['','LEVEL 1: PRISON ESCAPE','LEVEL 2: THE CITY','LEVEL 3: CLEAR YOUR NAME'][S.level],20,38);
   bar(c,20,52,472,28,S.health/S.maxHealth,S.health>S.maxHealth*0.3?'#2ecc40':'#e33','HEALTH '+Math.ceil(S.health)+' / '+S.maxHealth);
   c.font='bold 28px Arial'; c.fillStyle='#ffd34d'; c.fillText('COINS '+S.coins,20,116); c.fillStyle='#fff'; c.fillText('POINTS '+S.points,250,116);
   let y=148;
   if(S.hasGun){ c.fillStyle='#66ffff'; c.fillText('AMMO '+S.ammo,20,y); }
   if(S.level===2&&!S.hasDog){ c.fillStyle='#f5deb3'; c.fillText('TREATS '+S.treats+'/3',250,y); }
   y+=12;
+  if(S.level===3){ bar(c,20,y,472,24,S.hero/100,'#e0a800','HERO METER '+Math.round(S.hero)+' / 100'); y+=33; }
   if(S.slowUnlocked){ bar(c,20,y,472,22,S.slowMeter/100,S.slowOn?'#66ccff':'#2f7fbf',S.slowOn?'SLOW-MO ON':'SLOW-MO'); y+=32; }
   if(dog){ bar(c,20,y,472,22,dog.down?0:dog.hp/dog.maxHp,'#c8873a',dog.down?'DOG RESTING...':'DOG '+Math.ceil(dog.hp)+' / '+dog.maxHp); y+=32; }
   c.font='20px Arial'; c.fillStyle='#ddd'; c.fillText(objective(),20,Math.min(286,y+22));
@@ -245,13 +259,17 @@ const magicMats=[0xffd700,0xffffff,0x66ddff].map(c=>new THREE.MeshBasicMaterial(
 const decalMat=new THREE.MeshStandardMaterial({color:0x4a0000,roughness:0.25,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2});
 const projMat=new THREE.MeshBasicMaterial({color:0xff7a1a,toneMapped:false});
 const coinMat=new THREE.MeshStandardMaterial({color:0xffc400,emissive:0x553300,roughness:0.3,metalness:0.4});
+const waterMats=[0x66ccff,0xbfe9ff,0x3399ee].map(c=>new THREE.MeshBasicMaterial({color:c,toneMapped:false}));
+const dustMats=[0x8a8580,0x6e6a64,0xa8a29a].map(c=>new THREE.MeshBasicMaterial({color:c}));
+const flameMats=[0xff4a10,0xff9a1a,0xffd84a].map(c=>new THREE.MeshBasicMaterial({color:c,transparent:true,opacity:0.85,toneMapped:false,depthWrite:false}));
+const flameGeo=new THREE.ConeGeometry(.28,1,8); shared.add(flameGeo);
 
 // ================= level containers =================
 let levelRoot=new THREE.Group(); scene.add(levelRoot);
 let colliders=[], staticHits=[], enemies=[], projectiles=[], pickups=[], bags=[], barrels=[], lasers=[], particles=[], decals=[];
 let gate=null, shop=null, stray=null, alarm=null;
 let bounds={minX:-2.7,maxX:2.7,minZ:-63.7,maxZ:1.7};
-let L1={}, L2={};
+let L1={}, L2={}, L3={phase:'help',rescued:0,kittensHome:0,firesOut:0,cared:0,rubble:[],kittens:[],fires:[],hurt:[]};
 const tracers=[];
 
 function clearLevel(){
@@ -360,6 +378,7 @@ function spawnEnemy(x,z,o){
   const g=new THREE.Group(); g.rotation.order='YXZ'; g.position.set(x,0,z); e.g=g;
   const add=(m,part,parent)=>{ m.userData.enemy=e; m.userData.part=part; e.parts.push(m); (parent||g).add(m); return m; };
   const uni=o.color, pants=o.pants||0x1d2330, skin=SKIN[(Math.random()*SKIN.length)|0], hair=HAIR[(Math.random()*HAIR.length)|0], capC=o.cap||0x10172a, gold=metal(0xd4af37);
+  const police=o.cap!==null; // citizens and escaped prisoners pass cap:null
   // legs + shoes
   const mkLeg=(s)=>{ const p=new THREE.Group(); p.position.set(s*.1,.86,0); g.add(p);
     const l=add(capsule(.075,.6,pants),'body',p); l.position.y=-.4;
@@ -368,12 +387,12 @@ function spawnEnemy(x,z,o){
   const hips=add(box(.36,.16,.24,pants),'body'); hips.position.y=.92;
   const belt=box(.39,.06,.26,0x111111); belt.position.y=1.0; g.add(belt);
   const buckle=box(.06,.05,.02,gold); buckle.position.set(0,1.0,.135); g.add(buckle);
-  const holster=box(.06,.15,.09,0x111111); holster.position.set(.21,.93,0); g.add(holster);
+  if(police){ const holster=box(.06,.15,.09,0x111111); holster.position.set(.21,.93,0); g.add(holster); }
   // torso
   const torso=add(capsule(.19,.32,uni),'body'); torso.scale.z=.7; torso.position.y=1.2; e.torso=torso;
-  const badge=box(.055,.065,.015,gold); badge.position.set(-.1,1.31,.14); g.add(badge);
-  const radio=box(.05,.08,.04,0x111111); radio.position.set(.13,1.37,.12); g.add(radio);
-  for(const s of [-1,1]){ const pocket=box(.09,.08,.01,uni); pocket.position.set(s*.1,1.24,.138); g.add(pocket); }
+  if(police){ const badge=box(.055,.065,.015,gold); badge.position.set(-.1,1.31,.14); g.add(badge);
+    const radio=box(.05,.08,.04,0x111111); radio.position.set(.13,1.37,.12); g.add(radio);
+    for(const s of [-1,1]){ const pocket=box(.09,.08,.01,uni); pocket.position.set(s*.1,1.24,.138); g.add(pocket); } }
   // arms
   const mkArm=(s)=>{ const p=new THREE.Group(); p.position.set(s*.25,1.4,0); g.add(p);
     const a=add(capsule(.06,.48,uni),'body',p); a.position.y=-.3;
@@ -390,11 +409,12 @@ function spawnEnemy(x,z,o){
   const nose=box(.03,.05,.04,skin); nose.position.set(0,1.63,.13); g.add(nose);
   const mouth=box(.06,.012,.01,0x7a3a3a); mouth.position.set(0,1.585,.122); g.add(mouth);
   const hairBack=add(sph(.132,hair,14,10),'head'); hairBack.scale.set(.96,.9,.9); hairBack.position.set(0,1.66,-.03);
-  // police cap
-  const crown=add(cyl(.14,.135,.07,capC,16),'head'); crown.position.y=1.77;
-  const top=add(cyl(.155,.14,.05,capC,16),'head'); top.position.y=1.82;
-  const brim=add(box(.2,.015,.12,0x050505),'head'); brim.position.set(0,1.745,.13); brim.rotation.x=-0.15;
-  const capBadge=box(.04,.04,.01,gold); capBadge.position.set(0,1.79,.142); g.add(capBadge);
+  if(police){ // police cap
+    const crown=add(cyl(.14,.135,.07,capC,16),'head'); crown.position.y=1.77;
+    const top=add(cyl(.155,.14,.05,capC,16),'head'); top.position.y=1.82;
+    const brim=add(box(.2,.015,.12,0x050505),'head'); brim.position.set(0,1.745,.13); brim.rotation.x=-0.15;
+    const capBadge=box(.04,.04,.01,gold); capBadge.position.set(0,1.79,.142); g.add(capBadge); }
+  else { const hairTop=add(sph(.136,hair,14,10),'head'); hairTop.scale.set(.98,.55,.98); hairTop.position.set(0,1.72,-.01); }
   if(e.armed){ const gun=box(.05,.09,.28,metal(0x111111)); gun.position.set(0,-.62,.14); e.armR.add(gun); }
   if(e.thrower){ const bat=cyl(.02,.02,.5,0x1a1a1a,8); bat.rotation.x=Math.PI/2; bat.position.set(0,-.62,.12); e.armR.add(bat); }
   const barG=new THREE.Group(); barG.position.y=2.05; g.add(barG);
@@ -415,16 +435,19 @@ function fireEnemyProjectile(e,tgt){
   projectiles.push({m:mesh,v:dir.multiplyScalar(e.thrower?8:10),life:4,dmg:e.thrower?10:12,spin:e.thrower});
   sfx.enemyShot();
 }
-function damageEnemy(e,dmg,part){ if(e.state==='dead') return; e.hp-=dmg; e.flinch=0.25; if(e.state==='idle') e.state='chase'; if(e.hp<=0) killEnemy(e,part); }
+function damageEnemy(e,dmg,part){ if(e.state==='dead'||e.citizen||e.friend) return; e.hp-=dmg; e.flinch=0.25; if(e.state==='idle') e.state='chase'; if(e.hp<=0) killEnemy(e,part); }
 function killEnemy(e,part){
-  e.state='dead'; e.deadT=0; e.bar.visible=false; e.shadow.visible=false;
-  const pts=100+(part==='head'?50:0); S.points+=pts;
+  e.state='dead'; e.deadT=0; e.bar.visible=false; e.shadow.visible=false; if(e.label) e.label.visible=false;
+  const pts=100+(part==='head'?50:0)+(e.boss?900:0); S.points+=pts;
+  if(e.boss){ sayNow('YOU BEAT BIG BOSS! +1000',3,'#ffcc33'); sfx.cheer(); }
   const hp=new THREE.Vector3(); e.head.getWorldPosition(hp); bloodBurst(hp,part==='head'?35:15,null);
   const ry=e.g.rotation.y; addDecal(new THREE.Vector3(e.g.position.x-Math.sin(ry)*1.2,0,e.g.position.z-Math.cos(ry)*1.2),0.6,2.0);
   for(let k=0;k<(S.level===1?1:2);k++) addCoin(e.g.position.x+rand(-.6,.6),e.g.position.z+rand(-.6,.6),false,0.5);
   if(part==='head') hint('headko','HEAD HIT! +'+pts+' points','#ff4444');
 }
 function punchEnemy(e,part,point,dir){
+  if(e.friend){ sfx.punch(); return; }
+  if(e.citizen){ if(e.trapped&&e.rubble){ hitRubble(e.rubble); return; } sfx.punch(); harmCitizen(e); return; }
   const dmg=34*(1+0.5*S.punchLvl)*(part==='head'?2:1);
   bloodBurst(point,part==='head'?26:10,dir);
   e.knock.set(dir.x,0,dir.z); if(e.knock.lengthSq()>0) e.knock.normalize().multiplyScalar(3);
@@ -433,6 +456,8 @@ function punchEnemy(e,part,point,dir){
 function updateEnemies(dt,wdt){
   for(let i=enemies.length-1;i>=0;i--){ const e=enemies[i], g=e.g;
     if(e.state==='dead'){ e.deadT+=wdt; const k=Math.min(1,e.deadT/0.45); g.rotation.x=-k*Math.PI/2; g.position.y=k*0.15; if(e.deadT>10){ levelRoot.remove(g); enemies.splice(i,1); } continue; }
+    if(e.citizen){ updateCitizen(e,wdt); continue; }
+    if(e.friend){ updateFriend(e,wdt); continue; }
     e.bar.visible=e.hp<e.maxHp;
     if(e.bar.visible){ e.bar.lookAt(headPos); const f=Math.max(0,e.hp/e.maxHp); e.barFg.scale.x=Math.max(0.001,f); e.barFg.position.x=-(1-f)*0.25; }
     let tx=headPos.x, tz=headPos.z, tgt='player';
@@ -512,14 +537,16 @@ function rayPunch(src,range,h){
     if(u.enemy){ punchEnemy(u.enemy,u.part,hit.point,d); did=true; }
     else if(u.bag){ hitBag(u.bag,d); did=true; }
     else if(u.gate){ breakGate(); did=true; }
+    else if(u.rubble){ hitRubble(u.rubble); did=true; }
     else if(u.wall){ sfx.punch(); did=true; } }
   if(!did&&gate&&!S.gateBroken&&headPos.z-gate.z<4){ breakGate(); did=true; }
   if(!did){ // kid-friendly auto-aim: punch whatever is close and roughly in front
     const fx=d.x, fz=d.z, fl=Math.hypot(fx,fz)||1; let best=null, bd=1.9;
     const consider=(pos,obj)=>{ const dx=pos.x-headPos.x, dz=pos.z-headPos.z, dist=Math.hypot(dx,dz); if(dist<bd&&dist>0.01&&(dx*fx+dz*fz)/(dist*fl)>0.55){ bd=dist; best=obj; } };
-    for(const e of enemies){ if(e.state==='dead') continue; e.torso.getWorldPosition(_v); consider(_v,{e,pos:_v.clone()}); }
+    for(const e of enemies){ if(e.state==='dead'||e.citizen||e.friend) continue; e.torso.getWorldPosition(_v); consider(_v,{e,pos:_v.clone()}); }
     for(const b of bags){ b.mesh.getWorldPosition(_v); consider(_v,{b,pos:_v.clone()}); }
-    if(best){ did=true; if(best.e) punchEnemy(best.e,'body',best.pos,d); else hitBag(best.b,d); } }
+    if(S.level===3) for(const r of L3.rubble) if(r.blocks.length){ r.blocks[r.blocks.length-1].getWorldPosition(_v); consider(_v,{r,pos:_v.clone()}); }
+    if(best){ did=true; if(best.e) punchEnemy(best.e,'body',best.pos,d); else if(best.r) hitRubble(best.r); else hitBag(best.b,d); } }
   if(!did) sfx.whoosh();
   if(h) buzz(h,did?0.8:0.2,did?80:30);
 }
@@ -529,6 +556,7 @@ function physicalPunch(fp,h){
     e.head.getWorldPosition(_v); if(fp.distanceTo(_v)<0.26){ punchEnemy(e,'head',fp.clone(),dir); buzz(h,1,90); return true; }
     e.torso.getWorldPosition(_v); if(distXZ(fp,_v)<0.38&&fp.y>0.3&&fp.y<_v.y+0.35){ punchEnemy(e,'body',fp.clone(),dir); buzz(h,0.8,80); return true; } }
   for(const b of bags){ b.mesh.getWorldPosition(_v); if(distXZ(fp,_v)<0.34&&Math.abs(fp.y-_v.y)<0.5){ hitBag(b,dir); buzz(h,0.8,80); return true; } }
+  if(S.level===3) for(const r of L3.rubble) for(const b of r.blocks){ b.getWorldPosition(_v); if(fp.distanceTo(_v)<0.45){ hitRubble(r); buzz(h,1,90); return true; } }
   if(gate&&!S.gateBroken&&Math.abs(fp.z-gate.z)<0.4&&fp.x>-3&&fp.x<3){ breakGate(); buzz(h,1,150); return true; }
   return false;
 }
@@ -542,12 +570,15 @@ function shoot(src){
   const start=new THREE.Vector3(); if(isXR()) start.copy(o).addScaledVector(d,0.25); else deskGun.userData.tip.getWorldPosition(start);
   addTracer(start,end,0x66ffff); sfx.shoot();
   if(hit){ const u=hit.object.userData;
-    if(u.enemy){ const head=u.part==='head'; bloodBurst(hit.point,head?22:10,d); u.enemy.knock.set(d.x,0,d.z).multiplyScalar(1.2); damageEnemy(u.enemy,head?100:35,u.part); }
+    if(u.enemy&&u.enemy.citizen) harmCitizen(u.enemy);
+    else if(u.enemy&&u.enemy.friend) {}
+    else if(u.enemy){ const head=u.part==='head'; bloodBurst(hit.point,head?22:10,d); u.enemy.knock.set(d.x,0,d.z).multiplyScalar(1.2); damageEnemy(u.enemy,head?100:35,u.part); }
     else if(u.bag) hitBag(u.bag,d);
     else burst(hit.point,6,null,sparkMats,false,1.5); }
 }
 function triggerAction(src,side){
   if(shop&&shop.panel.visible){ const r=panelRow(src); if(r>=0){ tryBuy(r); return; } }
+  if(S.level===3&&l3Action(src)) return;
   if(side==='right'||!isXR()) shoot(src);
   else hint('lefttrig','Shoot with the RIGHT trigger. Punch with the GRIP buttons!');
 }
@@ -634,10 +665,11 @@ function makeDogMesh(big){
     mg.add(barrels); g.add(mg); g.userData.barrels=barrels; }
   return g;
 }
-function nearestEnemy(p,range){ let best=null,bd=range; for(const e of enemies){ if(e.state==='dead') continue; const d=distXZ(p,e.g.position); if(d<bd){ bd=d; best=e; } } return best; }
+function nearestEnemy(p,range){ let best=null,bd=range; for(const e of enemies){ if(e.state==='dead'||e.citizen||e.friend) continue; const d=distXZ(p,e.g.position); if(d<bd){ bd=d; best=e; } } return best; }
 function updateDog(dt){
   if(!dog) return; const g=dog.g, legs=g.userData.legs;
-  g.userData.tail.rotation.y=Math.sin(performance.now()/120)*0.5;
+  if(dog.sadT>0){ dog.sadT-=dt; g.userData.tail.rotation.x=0.5; g.userData.tail.rotation.y=0; }
+  else { g.userData.tail.rotation.x=-0.7; g.userData.tail.rotation.y=Math.sin(performance.now()/(dog.happyT>0?60:120))*(dog.happyT>0?0.9:0.5); if(dog.happyT>0) dog.happyT-=dt; }
   if(dog.down){ dog.downT-=dt; g.rotation.z=1.4; if(dog.downT<=0){ dog.down=false; dog.hp=Math.round(dog.maxHp*0.4); g.rotation.z=0; say('Your dog is back!',2.5,'#ffcc66'); sfx.bark(); } return; }
   const fwd=new THREE.Vector3(); camera.getWorldDirection(fwd); fwd.y=0; if(fwd.lengthSq()<1e-4) fwd.set(0,0,-1); fwd.normalize();
   const tx=headPos.x-fwd.z*1.4-fwd.x*0.6, tz=headPos.z+fwd.x*1.4-fwd.z*0.6;
@@ -663,9 +695,9 @@ function updateStray(){
   if(distXZ(headPos,stray.g.position)<2.6){
     if(S.treats>=3){ const p=stray.g.position.clone(); levelRoot.remove(stray.g); levelRoot.remove(stray.label); stray=null;
       burst(new THREE.Vector3(p.x,0.8,p.z),60,null,magicMats,false,3); sfx.magic(); setTimeout(()=>sfx.bark(),600);
-      const g=makeDogMesh(true); g.position.copy(p); scene.add(g);
-      dog={g,hp:1000,maxHp:1000,down:false,downT:0,fireT:0,spin:0,walk:0}; S.hasDog=true;
-      sayNow('WOW! Your dog turned into a GERMAN SHEPHERD with a MINIGUN!',4,'#ffcc66'); say('It has 1000 health and fights for you!',3.5,'#ffffff'); }
+      giveDog(p);
+      sayNow('WOW! Your dog turned into a GERMAN SHEPHERD with a MINIGUN!',4,'#ffcc66'); say('It has 1000 health and fights for you!',3.5,'#ffffff');
+      say('Now find the glowing blue POLICE STATION door (by the bags) to clear your name!',4.5,'#66ccff'); }
     else hint('stray','This dog is hungry! Find 3 treats ('+S.treats+'/3)','#f5deb3');
   }
 }
@@ -796,8 +828,7 @@ function makeLamp(x,z,armDir){ // armDir: unit vector [ax,az] toward the road
   const bulb=new THREE.Mesh(new THREE.BoxGeometry(.35,.03,.22),new THREE.MeshBasicMaterial({color:0xfff1c8,toneMapped:false})); bulb.position.set(head.position.x,4.82,head.position.z); levelRoot.add(bulb);
   addCollider(x,z,.3,.3,5);
 }
-function buildCity(){
-  clearLevel(); S.level=2; L2={spawnT:8,ambT:12};
+function cityBase(){ // streets, buildings, shop and training bags shared by Levels 2 and 3
   const horizon=0xcfe3f2; scene.background=new THREE.Color(horizon); scene.fog=new THREE.Fog(horizon,40,175);
   hemi.intensity=0.9; hemi.color.set(0xdbeaff); hemi.groundColor.set(0x4a5a3a); sun.intensity=2.4; sun.color.set(0xfff3dd);
   bounds={minX:-45,maxX:45,minZ:-45,maxZ:45};
@@ -841,15 +872,30 @@ function buildCity(){
   buildShop(8.5,-8.5);
   for(const [x,z] of [[-6.5,-6.5],[-9.5,-6.5],[-6.5,-9.5],[-9.5,-9.5],[24,24],[-24,24]]) makeBag(x,z);
   const tsign=textPlane('TRAINING: punch the bags for coins!',3.2,.4,'#ffffff','rgba(160,40,40,0.9)'); tsign.position.set(-8,2.7,-11.6); levelRoot.add(tsign);
+}
+function scatterCoins(n){
+  let placed=0; for(let t=0;t<600&&placed<n;t++){ const x=rand(-43,43), z=rand(-43,43); const p=new THREE.Vector3(x,0.5,z);
+    let bad=false; for(const c of colliders){ if(x>c.minX-.6&&x<c.maxX+.6&&z>c.minZ-.6&&z<c.maxZ+.6){ bad=true; break; } }
+    if(bad||distXZ(p,shop.pos)<3) continue; addCoin(x,z,true); placed++; }
+}
+function buildCity(){
+  clearLevel(); S.level=2; L2={spawnT:8,ambT:12};
+  cityBase();
+  // glowing Police Station door (opens once you have the dog) -> Level 3
+  { const g=new THREE.Group(); g.position.set(-11.45,0,-16); g.rotation.y=Math.PI/2; levelRoot.add(g);
+    const frame=box(1.7,2.7,.18,0x1c2a4a); frame.position.y=1.35; g.add(frame);
+    const glowMat=new THREE.MeshBasicMaterial({color:0x66ccff,transparent:true,opacity:0.85,toneMapped:false}); glowMat.userData.dispose=true;
+    const glow=new THREE.Mesh(new THREE.PlaneGeometry(1.3,2.3),glowMat); glow.position.set(0,1.2,.1); g.add(glow);
+    const sign=textPlane('POLICE STATION',2.4,.45,'#ffffff','rgba(20,40,120,0.95)'); sign.position.set(0,3.0,.12); g.add(sign);
+    const light=new THREE.PointLight(0x66ccff,6,9); light.position.set(0,1.5,1.2); g.add(light);
+    g.visible=S.hasDog; L2.door={g,glow,spot:new THREE.Vector3(-10.7,0,-16)}; }
   if(!S.hasDog){
     [[0,-38],[38,0],[-23,21]].slice(S.treats).forEach(([x,z])=>addTreat(x,z));
     const sg=makeDogMesh(false); sg.scale.setScalar(.7); sg.position.set(-7,0,7); sg.rotation.y=Math.PI*0.75; levelRoot.add(sg);
     const label=textPlane('Hungry dog',1.2,.3,'#f5deb3','rgba(0,0,0,0.6)'); label.position.set(-7,1.3,7); levelRoot.add(label);
     stray={g:sg,label};
   }
-  let placed=0; for(let t=0;t<600&&placed<35;t++){ const x=rand(-43,43), z=rand(-43,43); const p=new THREE.Vector3(x,0.5,z);
-    let bad=false; for(const c of colliders){ if(x>c.minX-.6&&x<c.maxX+.6&&z>c.minZ-.6&&z<c.maxZ+.6){ bad=true; break; } }
-    if(bad||distXZ(p,shop.pos)<3) continue; addCoin(x,z,true); placed++; }
+  scatterCoins(35);
   spawnEnemy(0,-32,{hp:100,speed:2.0,aggro:28,color:0x1f3d8a});
   spawnEnemy(32,0,{hp:100,speed:2.0,aggro:28,color:0x1f3d8a});
   rig.position.set(0,0,6); rig.rotation.y=0; yaw=0;
@@ -864,6 +910,8 @@ function citySpawn(){
 }
 function updateCity(dt){ L2.spawnT-=dt; if(L2.spawnT<=0){ L2.spawnT=7; citySpawn(); }
   L2.ambT-=dt; if(L2.ambT<=0){ L2.ambT=rand(15,30); if(Math.random()<0.6) sfx.horn(); else sfx.siren(0.015); }
+  if(L2.door&&S.hasDog){ const D=L2.door; D.g.visible=true; D.glow.material.opacity=0.6+0.3*Math.sin(performance.now()/200);
+    if(distXZ(headPos,D.spot)<1.5){ goLevel3(); return; } }
   updateStray(); }
 function goLevel2(){
   S.slowUnlocked=true; buildCity();
@@ -871,6 +919,212 @@ function goLevel2(){
   say('NEW ABILITY: SLOW MOTION! (A or X button / Q key)',3.5,'#66ccff');
   say('Collect coins and buy a BLASTER at the SHOP!',3.5,'#ffd34d');
   say('Find 3 dog treats for the hungry dog!',3.5,'#f5deb3');
+}
+
+// ================= LEVEL 3: CLEAR YOUR NAME =================
+function giveDog(p){ const g=makeDogMesh(true); g.position.copy(p); scene.add(g);
+  dog={g,hp:1000,maxHp:1000,down:false,downT:0,fireT:0,spin:0,walk:0,sadT:0,happyT:0}; S.hasDog=true; }
+function disposeLabel(m){ if(!m) return; if(m.parent) m.parent.remove(m); m.geometry.dispose(); if(m.material.map) m.material.map.dispose(); m.material.dispose(); }
+function setLabel(e,text,color='#ffffff',bg='rgba(0,0,0,0.6)',w=1.6){ disposeLabel(e.label); e.label=null;
+  if(text){ e.label=textPlane(text,w,.32,color,bg); levelRoot.add(e.label); } }
+function spawnCitizen(x,z,o={}){
+  const e=spawnEnemy(x,z,{hp:100,speed:0,aggro:0,cap:null,color:o.color||[0x3b7dd8,0x2e9e5b,0xd0503a,0x8e44ad,0xe6a817,0x16a3a3][(Math.random()*6)|0],pants:[0x2c3e50,0x4a3b2a,0x34495e,0x5b5b5b][(Math.random()*4)|0]});
+  e.citizen=true; e.state='citizen'; e.harmCool=0; return e; }
+function harmCitizen(e){ if(e.harmCool>0) return; e.harmCool=1.2; e.flinch=0.3; sfx.nope(); dogSad();
+  if(S.level===3){ S.hero=Math.max(0,S.hero-10); sayNow("Heroes don't hurt people! HERO METER -10",2.5,'#ff8888'); } }
+function dogSad(){ if(dog){ dog.sadT=3; dog.happyT=0; } sfx.whimper(); }
+function dogHappy(){ if(dog){ dog.happyT=3; dog.sadT=0; sfx.bark(); } }
+function addHero(n,msg){ S.hero=Math.min(100,S.hero+n); S.points+=100; sfx.cheer(); dogHappy();
+  say(msg+'  HERO +'+n,2.6,'#ffcc33');
+  if(S.hero>=100&&L3.phase==='help') clearName(); }
+function updateCitizen(e,wdt){ const g=e.g, t=performance.now()/1000;
+  e.harmCool-=wdt; if(e.flinch>0) e.flinch-=wdt;
+  if(e.lying){ g.rotation.x=-Math.PI/2; g.position.y=0.18; }
+  else { g.rotation.x=-Math.max(0,e.flinch)*0.8; g.position.y=0; g.rotation.y=Math.atan2(headPos.x-g.position.x,headPos.z-g.position.z); }
+  if(e.trapped){ e.armL.rotation.x=-2.6+Math.sin(t*6)*0.4; e.armR.rotation.x=-2.6-Math.sin(t*6)*0.4; }
+  else if(e.happy){ e.armL.rotation.x=0; e.armR.rotation.x=-2.8; e.armR.rotation.z=Math.sin(t*8)*0.4; }
+  else { e.armL.rotation.x=0; e.armR.rotation.x=0; }
+  if(e.label){ e.label.position.set(g.position.x,e.lying?1.0:2.15,g.position.z); e.label.lookAt(headPos); }
+}
+// --- rubble (punch to rescue) ---
+function makeRubble(x,z){
+  const c=spawnCitizen(x,z); c.trapped=true; setLabel(c,'HELP! I\'m trapped!','#ffdd55','rgba(120,0,0,0.85)');
+  const r={blocks:[],citizen:c,cool:0,collider:addCollider(x,z,1.5,1.5,1.2)}; c.rubble=r;
+  const spots=[[0,.62,0],[.6,.25,.15],[-.6,.25,.15],[.35,.25,.6],[-.35,.25,.6],[0,.25,-.6]];
+  for(const [bx,by,bz] of spots){ const b=box(rand(.45,.6),rand(.38,.5),rand(.35,.5),[0x8d877e,0x6f6a63,0x9d968c][(Math.random()*3)|0]);
+    b.position.set(x+bx,by,z+bz); b.rotation.set(rand(-.3,.3),rand(0,3),rand(-.3,.3)); b.userData.rubble=r; levelRoot.add(b); staticHits.push(b); r.blocks.push(b); }
+  L3.rubble.push(r); }
+function hitRubble(r){ if(r.cool>0||!r.blocks.length) return; r.cool=0.25;
+  const b=r.blocks.pop(); staticHits=staticHits.filter(m=>m!==b); levelRoot.remove(b); b.geometry.dispose();
+  burst(b.position.clone(),16,null,dustMats,false,2.2); sfx.punch(); sfx.rubble();
+  if(!r.blocks.length){ r.collider.off=true; const c=r.citizen; c.trapped=false; c.happy=true; setLabel(c,'Thank you, hero!','#aaffaa');
+    L3.rescued++; addHero(12,'You rescued someone!'); }
+  else hint('rubbleMore','Keep punching the rubble! ('+r.blocks.length+' left)','#ffdd55'); }
+// --- kittens ---
+function makeKitten(x,z,color){
+  const g=new THREE.Group(); g.position.set(x,0,z); levelRoot.add(g);
+  const body=capsule(.07,.18,color); body.rotation.x=Math.PI/2; body.position.y=.16; g.add(body);
+  const head=sph(.075,color); head.position.set(0,.26,.15); g.add(head);
+  for(const s of [-1,1]){ const ear=new THREE.Mesh(new THREE.ConeGeometry(.025,.06,5),mat(color)); ear.position.set(s*.04,.33,.15); g.add(ear);
+    const eye=sph(.012,0x2bd94a,6,4); eye.position.set(s*.03,.27,.215); g.add(eye); }
+  for(const [lx,lz] of [[-.04,.08],[.04,.08],[-.04,-.08],[.04,-.08]]){ const l=cyl(.017,.017,.1,color,6); l.position.set(lx,.05,lz); g.add(l); }
+  const tail=capsule(.018,.18,color); tail.position.set(0,.28,-.17); tail.rotation.x=-0.5; g.add(tail);
+  g.add(blob(.2));
+  const k={g,tail,state:'lost',idx:0,meowT:rand(1,4)}; L3.kittens.push(k); return k; }
+function updateKittens(dt){
+  const fwd=new THREE.Vector3(); camera.getWorldDirection(fwd); fwd.y=0; if(fwd.lengthSq()<1e-4) fwd.set(0,0,-1); fwd.normalize();
+  let following=0; for(const k of L3.kittens) if(k.state==='follow') following++;
+  for(const k of L3.kittens){ const g=k.g; k.tail.rotation.z=Math.sin(performance.now()/150+k.idx)*0.5;
+    if(k.state==='lost'){ k.meowT-=dt; if(k.meowT<=0){ k.meowT=rand(3,6); if(distXZ(headPos,g.position)<15) sfx.meow(); }
+      g.position.y=Math.abs(Math.sin(performance.now()/300))*0.05;
+      if(distXZ(headPos,g.position)<1.5){ k.state='follow'; k.idx=following++; sfx.meow(); say('A kitten is following you! Take it to the OWNER.',3,'#ffe0a0'); } continue; }
+    let tx,tz,sp;
+    if(k.state==='follow'){ tx=headPos.x-fwd.x*(1.0+k.idx*0.55)+fwd.z*0.4; tz=headPos.z-fwd.z*(1.0+k.idx*0.55)-fwd.x*0.4; sp=7; }
+    else { tx=k.homeX; tz=k.homeZ; sp=2; }
+    const dx=tx-g.position.x, dz=tz-g.position.z, d=Math.hypot(dx,dz);
+    if(d>20) g.position.set(tx,0,tz); else if(d>0.1){ const m=Math.min(d,sp*dt); g.position.x+=dx/d*m; g.position.z+=dz/d*m; g.rotation.y=Math.atan2(dx,dz); }
+    g.position.y=0; }
+  const ow=L3.owner;
+  if(ow&&following&&distXZ(headPos,ow.g.position)<3){
+    for(const k of L3.kittens) if(k.state==='follow'){ k.state='home'; const a=rand(0,Math.PI*2); k.homeX=ow.g.position.x+Math.cos(a)*0.7; k.homeZ=ow.g.position.z+Math.sin(a)*0.7;
+      L3.kittensHome++; sfx.meow(); addHero(12,'Kitten returned home!'); }
+    ow.happy=L3.kittensHome>=3;
+    setLabel(ow,L3.kittensHome>=3?'All my kittens! Thank you!':'Kittens home: '+L3.kittensHome+'/3','#aaffaa'); }
+}
+// --- fires (water cannon) ---
+function makeFire(x,z,y){
+  const g=new THREE.Group(); g.position.set(x,y,z); levelRoot.add(g);
+  const flames=[]; for(let i=0;i<6;i++){ const f=new THREE.Mesh(flameGeo,flameMats[i%3]); f.position.set(rand(-.35,.35),.4,rand(-.35,.35)); f.userData.ph=rand(0,6); g.add(f); flames.push(f); }
+  const light=new THREE.PointLight(0xff7a2a,10,10); light.position.y=.8; g.add(light);
+  const fire={g,flames,light,hp:4,out:false,pos:new THREE.Vector3(x,y+.4,z)}; L3.fires.push(fire); return fire; }
+function updateFires(dt){ const t=performance.now()/1000;
+  for(const f of L3.fires){ if(f.out) continue; const k=f.hp/4;
+    f.flames.forEach((m,i)=>{ const s=k*(0.75+0.35*Math.sin(t*9+m.userData.ph)); m.scale.set(s,s*(1+0.4*Math.sin(t*13+i)),s); m.position.y=.4*s; });
+    f.light.intensity=10*k*(0.8+0.3*Math.random());
+    const d=distXZ(headPos,f.pos); if(d<1.1&&!S.dead){ L3.burnT=(L3.burnT||0)-dt; if(L3.burnT<=0){ L3.burnT=0.6; hurtPlayer(5); hint('hot','Too hot! Spray it from farther away.','#ff9966'); } }
+    if(d<7) hint('fire','FIRE! Point at it and press TRIGGER / left-click to spray WATER!','#66ccff'); } }
+function sprayWater(f,o,d){
+  const start=o.clone().addScaledVector(d,0.35); if(!isXR()) start.y-=0.15;
+  addTracer(start,f.pos,0x66ccff); burst(f.pos.clone(),18,null,waterMats,false,1.8); sfx.splash();
+  f.hp--; if(f.hp<=0){ f.out=true; f.flames.forEach(m=>m.visible=false); f.light.intensity=0; burst(f.pos.clone().setY(f.pos.y+.5),25,null,dustMats,false,1.2);
+    L3.firesOut++; addHero(12,'The fire is OUT!'); } }
+// --- hurt people (medicine) ---
+function makeHurt(x,z){ const e=spawnCitizen(x,z); e.lying=true; setLabel(e,'Hurt! Medicine: 5 coins','#ffffff','rgba(170,30,30,0.9)',1.8); L3.hurt.push(e); return e; }
+function giveMedicine(e){
+  if(S.coins<5){ sfx.nope(); sayNow('You need 5 coins for medicine. Grab coins or punch the bags!',3,'#ff9999'); return; }
+  S.coins-=5; e.lying=false; e.happy=true; setLabel(e,'I feel better! Thank you!','#aaffaa',undefined,1.9);
+  burst(e.g.position.clone().setY(1),30,null,magicMats,false,2); L3.cared++; addHero(12,'You helped a hurt person!'); }
+function l3Action(src){ const {o,d}=srcRay(src);
+  for(const e of L3.hurt) if(e.lying&&distXZ(headPos,e.g.position)<2.4){ giveMedicine(e); return true; }
+  for(const f of L3.fires){ if(f.out) continue; const to=f.pos.clone().sub(o); const dist=to.length(); if(dist>13) continue; to.normalize();
+    if(to.dot(d)>0.86||dist<2.6){ sprayWater(f,o,d); return true; } }
+  return false; }
+// --- Judge Hoot the owl ---
+function makeOwl(x,z){
+  const g=new THREE.Group(); g.position.set(x,0,z); levelRoot.add(g);
+  const post=cyl(.07,.1,1.5,0x6b4a2b,8); post.position.y=.75; g.add(post); addCollider(x,z,.3,.3,1.5);
+  const perch=box(.5,.06,.12,0x5a3d22); perch.position.y=1.5; g.add(perch);
+  const bird=new THREE.Group(); bird.position.y=1.82; g.add(bird);
+  const brown=0x7a5230;
+  const body=sph(.25,brown); body.scale.set(1,1.2,.95); bird.add(body);
+  const belly=sph(.19,0xd9c3a0); belly.scale.set(1,1.15,.6); belly.position.set(0,-.03,.12); bird.add(belly);
+  for(const s of [-1,1]){ const wing=capsule(.07,.22,0x5e3e22); wing.position.set(s*.24,-.02,-.02); wing.rotation.z=s*0.15; bird.add(wing);
+    const foot=box(.08,.03,.1,0xe0a020); foot.position.set(s*.08,-.31,.06); bird.add(foot); }
+  const head=new THREE.Group(); head.position.y=.36; bird.add(head);
+  const skull=sph(.21,brown); head.add(skull);
+  const face=sph(.17,0xe8d6b5); face.scale.set(1.05,.9,.45); face.position.set(0,0,.11); head.add(face);
+  for(const s of [-1,1]){ const eye=sph(.07,0xffc21a,12,10); eye.position.set(s*.08,.02,.19); head.add(eye);
+    const pupil=sph(.034,0x111111,8,6); pupil.position.set(s*.08,.02,.255); head.add(pupil);
+    const tuft=new THREE.Mesh(new THREE.ConeGeometry(.04,.14,5),mat(0x5e3e22)); tuft.position.set(s*.13,.2,0); tuft.rotation.z=-s*0.35; head.add(tuft); }
+  const beak=new THREE.Mesh(new THREE.ConeGeometry(.03,.09,6),mat(0xe0a020)); beak.rotation.x=Math.PI; beak.position.set(0,-.06,.22); head.add(beak);
+  const capTop=box(.36,.025,.36,0x111111); capTop.position.y=.24; capTop.rotation.y=Math.PI/4; head.add(capTop);
+  const capBase=cyl(.13,.13,.07,0x111111,12); capBase.position.y=.2; head.add(capBase);
+  const tassel=box(.015,.12,.015,0xffd34d); tassel.position.set(.16,.18,0); head.add(tassel);
+  const label=textPlane('JUDGE HOOT',1.2,.28,'#ffe9a8','rgba(40,25,10,0.85)'); label.position.set(x,2.65,z); levelRoot.add(label);
+  g.add(blob(.4));
+  L3.owl={g,head,label}; }
+// --- police: chase you until your name is cleared, then join your side ---
+function spawnPolice3(){ for(let t=0;t<25;t++){ const onX=Math.random()<.5; const x=onX?rand(-44,44):rand(-3,3), z=onX?rand(-3,3):rand(-44,44);
+    const d=Math.hypot(x-headPos.x,z-headPos.z); if(d<20||d>45) continue;
+    const e=spawnEnemy(x,z,{hp:100,speed:1.8,aggro:20,color:0x1f3d8a}); e.police=true; return e; } }
+function makeFriend(e){ e.friend=true; e.state='friend'; e.hp=e.maxHp; e.bar.visible=false; e.g.rotation.x=0; e.shootT=1; e.knock.set(0,0,0); e.flinch=0;
+  if(!e.armed){ const gun=box(.05,.09,.28,metal(0x111111)); gun.position.set(0,-.62,.14); e.armR.add(gun); e.armed=true; }
+  setLabel(e,'ON YOUR SIDE','#aaffaa','rgba(0,70,20,0.85)',1.4); }
+function updateFriend(e,wdt){ const g=e.g;
+  let tgt=null, bd=26; for(const o of enemies){ if(o.state==='dead'||o.citizen||o.friend) continue; const d=distXZ(o.g.position,g.position); if(d<bd){ bd=d; tgt=o; } }
+  let move=false, mx=0, mz=0;
+  if(tgt){ const dx=tgt.g.position.x-g.position.x, dz=tgt.g.position.z-g.position.z; g.rotation.y=Math.atan2(dx,dz); e.armR.rotation.x=-1.4;
+    e.shootT-=wdt; if(e.shootT<=0){ e.shootT=0.9; const from=new THREE.Vector3(); e.torso.getWorldPosition(from); from.y+=.15; const to=new THREE.Vector3(); tgt.torso.getWorldPosition(to);
+      addTracer(from,to,0x99ff99); sfx.enemyShot(); damageEnemy(tgt,18,'body'); if(Math.random()<0.4) bloodBurst(to,3,null); }
+    if(bd>14){ move=true; mx=dx/bd; mz=dz/bd; } }
+  else { e.armR.rotation.x=0; const dx=headPos.x-g.position.x, dz=headPos.z-g.position.z, d=Math.hypot(dx,dz)||1; g.rotation.y=Math.atan2(dx,dz); if(d>4){ move=true; mx=dx/d; mz=dz/d; } }
+  if(move){ const sp=2.6*wdt; g.position.x+=mx*sp; g.position.z+=mz*sp; e.walk+=wdt*8; }
+  e.legL.rotation.x=move?Math.sin(e.walk)*0.6:0; e.legR.rotation.x=-e.legL.rotation.x;
+  pushOut(g.position,0.3);
+  if(e.label){ e.label.position.set(g.position.x,2.15,g.position.z); e.label.lookAt(headPos); } }
+function clearName(){ L3.phase='clear'; L3.bossT=9;
+  for(const e of enemies) if(e.police&&e.state!=='dead') makeFriend(e);
+  for(const s of [-1,1]){ const e=spawnEnemy(headPos.x+s*2.5,headPos.z+2,{hp:100,speed:1.8,aggro:20,color:0x1f3d8a}); makeFriend(e); }
+  sfx.hoot(); burst(headPos.clone(),60,null,magicMats,false,3);
+  sayNow('HERO METER FULL! YOUR NAME IS CLEARED!',4,'#ffcc33');
+  say('JUDGE HOOT: "You showed everyone who you really are."',4,'#ffe9a8');
+  say('The police know the truth now. They are ON YOUR SIDE!',3.5,'#aaffaa'); }
+function startBoss(){ L3.phase='boss'; sfx.siren(); setTimeout(()=>sfx.siren(),1300);
+  const spots=[[0,-38],[-3,-34],[3,-34],[-38,0],[38,0]];
+  spots.forEach(([x,z],i)=>{ const e=spawnEnemy(x,z,{hp:140,speed:2.2,aggro:80,color:0xff7a1a,pants:0xff7a1a,cap:null,armed:i%2===0}); e.bad=true; });
+  const b=spawnEnemy(0,-42,{hp:900,speed:1.6,aggro:90,color:0xe8661a,pants:0xe8661a,cap:null,armed:true}); b.bad=true; b.boss=true; b.g.scale.setScalar(1.3);
+  b.label=textPlane('BIG BOSS',1.4,.34,'#ff5555','rgba(0,0,0,0.75)'); levelRoot.add(b.label);
+  sayNow('UH OH! The REAL bad guys are here!',3,'#ff7744');
+  say('Stop BIG BOSS and the escaped bad guys in orange!',3.5,'#ffffff');
+  say('Your dog and the police will help you!',3,'#aaffaa'); }
+function winLevel3(){ L3.phase='won'; L3.fwT=12; S.points+=1000; sfx.cheer(); setTimeout(()=>sfx.cheer(),500); sfx.hoot();
+  sayNow('NAME CLEARED! You\'re a TRUE HERO!',4.5,'#ffcc33');
+  say('JUDGE HOOT: "Being angry got you in trouble. HELPING people made you a hero."',5,'#ffe9a8');
+  say('+1000 points!   LEVEL 4 COMING SOON...',4,'#ffffff'); }
+function buildLevel3(){
+  clearLevel(); S.level=3; S.hero=0;
+  L3={phase:'help',rescued:0,kittensHome:0,firesOut:0,cared:0,rubble:[],kittens:[],fires:[],hurt:[],owner:null,owl:null,policeT:6,ambT:12,bossT:0,fwT:0,extraT:0};
+  cityBase();
+  makeOwl(2.4,3.2);
+  for(const [x,z] of [[5.2,28],[-28,-5.2],[32,5.2]]) makeRubble(x,z);
+  [[-23,-23,0x9a9a9a],[23,38,0xe08a3a],[38,-23,0x222222]].forEach(([x,z,c])=>makeKitten(x,z,c));
+  L3.owner=spawnCitizen(-5.2,-28,{color:0xe86fa8}); setLabel(L3.owner,'My 3 kittens are lost!','#ffffff','rgba(150,40,110,0.9)');
+  makeFire(5.5,12,1.05); makeFire(3,-26,1.2);
+  makeHurt(5.2,-34); makeHurt(-34,5.2);
+  scatterCoins(30);
+  spawnEnemy(0,-30,{hp:100,speed:1.8,aggro:20,color:0x1f3d8a}).police=true;
+  spawnEnemy(30,0,{hp:100,speed:1.8,aggro:20,color:0x1f3d8a}).police=true;
+  rig.position.set(0,0,6); rig.rotation.y=0; yaw=0;
+  if(dog){ dog.g.position.set(1.5,0,6.5); dog.down=false; }
+  setAmbience('city');
+}
+function l3Intro(){
+  sayNow('LEVEL 3: CLEAR YOUR NAME!',3,'#ffdd33');
+  say('JUDGE HOOT: "Being angry won\'t clear your name."',4,'#ffe9a8');
+  say('"Show everyone who you really are. HELP PEOPLE!"',4,'#ffe9a8');
+  say('Fill the HERO METER by helping. Never hurt innocent people!',4,'#ffcc33');
+  say('NEW ABILITY: WATER CANNON! Aim at fires + TRIGGER / left-click',4,'#66ccff');
+  setTimeout(()=>sfx.hoot(),3200); }
+function goLevel3(){ buildLevel3(); l3Intro(); }
+function respawnL3(){ rig.position.set(0,0,6); rig.rotation.y=0; yaw=0; if(dog){ dog.g.position.set(1.5,0,6.5); } }
+function updateLevel3(dt,wdt){
+  const O=L3.owl; if(O){ const hp=new THREE.Vector3(); O.head.getWorldPosition(hp); O.head.rotation.y=clamp(Math.atan2(headPos.x-hp.x,headPos.z-hp.z),-1.4,1.4); O.label.lookAt(headPos); }
+  L3.ambT-=dt; if(L3.ambT<=0){ L3.ambT=rand(15,30); if(Math.random()<0.6) sfx.horn(); else sfx.siren(0.015); }
+  for(const r of L3.rubble){ r.cool-=dt; if(r.blocks.length&&distXZ(headPos,r.citizen.g.position)<3.5) hint('rubble','Someone is trapped! PUNCH the rubble to free them!','#ffdd55'); }
+  for(const e of L3.hurt) if(e.lying&&distXZ(headPos,e.g.position)<3) hint('med','Press TRIGGER / left-click to give medicine (5 coins)','#ffaaaa');
+  updateKittens(dt); updateFires(dt);
+  if(L3.phase==='help'){
+    L3.policeT-=dt; if(L3.policeT<=0){ L3.policeT=14; if(enemies.filter(e=>e.police&&e.state!=='dead'&&!e.friend).length<2) spawnPolice3(); }
+    // every task done but the meter is short (from hurting people)? more people need help
+    const allDone=L3.rescued>=3&&L3.kittensHome>=3&&L3.firesOut>=2&&!L3.hurt.some(e=>e.lying);
+    if(allDone){ L3.extraT-=dt; if(L3.extraT<=0){ L3.extraT=1e9; const sp=[[34,-5.2],[-5.2,40],[5.2,-40],[-40,-5.2]][(Math.random()*4)|0]; makeHurt(sp[0],sp[1]); say('Someone else got hurt! Find them and give medicine.',3.5,'#ffaaaa'); } }
+    else L3.extraT=2;
+  }
+  else if(L3.phase==='clear'){ L3.bossT-=dt; if(L3.bossT<=0) startBoss(); }
+  else if(L3.phase==='boss'){
+    for(const e of enemies) if(e.boss&&e.label&&e.state!=='dead'){ e.label.position.set(e.g.position.x,2.9,e.g.position.z); e.label.lookAt(headPos); }
+    if(!enemies.some(e=>e.bad&&e.state!=='dead')) winLevel3(); }
+  else if(L3.phase==='won'&&L3.fwT>0){ L3.fwT-=dt; if(Math.random()<dt*2.5) burst(new THREE.Vector3(headPos.x+rand(-12,12),rand(8,16),headPos.z+rand(-14,-4)),45,null,magicMats,false,5); }
 }
 
 // ================= player update =================
@@ -927,6 +1181,7 @@ function updatePlayer(dt){
 const crossEl=document.getElementById('cross');
 function startGame(){ if(started) return; started=true; ensureAudio(); setAmbience(S.level===1?'prison':'city'); document.getElementById('intro').style.display='none';
   if(S.level===2){ goLevel2(); return; }
+  if(S.level===3){ l3Intro(); return; }
   say('You were the GOOD GUY, helping people...',3.2,'#99ccff');
   say('But the BAD GUYS got free... and YOU got arrested!',3.5,'#ff9966');
   say('Now you are ANGRY! KICK the gate and ESCAPE!',3.5,'#ff5555');
@@ -936,8 +1191,11 @@ document.body.appendChild(VRButton.createButton(renderer,{optionalFeatures:['loc
 renderer.xr.addEventListener('sessionstart',()=>{ ensureAudio(); standH=0.9; startGame(); });
 renderer.xr.addEventListener('sessionend',()=>{ yaw=rig.rotation.y; pitch=0; camera.quaternion.identity(); camera.position.set(0,eyeH,0); });
 
-if(new URLSearchParams(location.search).get('level')==='2'){ S.slowUnlocked=true; buildCity(); } else buildPrison();
-window.__game={S};
+const startLv=new URLSearchParams(location.search).get('level');
+if(startLv==='2'){ S.slowUnlocked=true; buildCity(); }
+else if(startLv==='3'){ S.slowUnlocked=true; S.hasGun=true; S.ammo=40; S.coins=15; buildLevel3(); giveDog(new THREE.Vector3(1.5,0,6.5)); }
+else buildPrison();
+window.__game={S,rig,get L3(){ return L3; },get enemies(){ return enemies; }};
 const clock=new THREE.Clock();
 renderer.setAnimationLoop(()=>{
   const dt=Math.min(clock.getDelta(),0.05);
@@ -945,12 +1203,12 @@ renderer.setAnimationLoop(()=>{
   if(started){
     updatePlayer(dt);
     const wdt=dt*(S.slowOn?0.3:1);
-    if(S.level===1) updatePrison(dt,wdt); else updateCity(dt);
+    if(S.level===1) updatePrison(dt,wdt); else if(S.level===2) updateCity(dt); else updateLevel3(dt,wdt);
     updateEnemies(dt,wdt); updateProjectiles(wdt); updateDog(dt); updateParticles(wdt); updateTracers(dt);
     updatePickups(dt); updateBags(dt); updateShop();
     tint.visible=S.slowOn;
     if(flashT>0){ flashT-=dt; flash.visible=true; flash.material.opacity=Math.max(0,flashT)*0.9; } else flash.visible=false;
-    if(S.dead){ S.deadT-=dt; if(S.deadT<=0){ S.dead=false; S.health=S.maxHealth; if(S.level===1) buildPrison(); else buildCity(); camera.getWorldPosition(headPos); } }
+    if(S.dead){ S.deadT-=dt; if(S.deadT<=0){ S.dead=false; S.health=S.maxHealth; if(S.level===1) buildPrison(); else if(S.level===2) buildCity(); else respawnL3(); camera.getWorldPosition(headPos); } }
     drawHUD(); updateBanner(dt);
     S.prevHeadZ=headPos.z;
   }
